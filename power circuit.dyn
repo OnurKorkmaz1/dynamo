@@ -1,0 +1,772 @@
+{
+  "Uuid": "7770f1cc-fc2c-4e49-a4e1-a92dfa57a98d",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "power circuit",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "Dynamo.Nodes.DSModelElementsSelection, DSRevitNodesUI",
+      "NodeType": "ExtensionNode",
+      "InstanceId": [
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b07b0",
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b07fe",
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b086a",
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b08bc",
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b08f6"
+      ],
+      "Id": "e61663da1d99426a9d2f3e0dff2a820d",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "ebb105e92e4f49d497571586d60f2b90",
+          "Name": "Elements",
+          "Description": "The selected elements.",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Select multiple elements from the Revit document."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nclr.AddReference(\"RevitServices\")\r\n\r\nfrom Autodesk.Revit.DB import *\r\nfrom Autodesk.Revit.DB.Electrical import *\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nfrom System.Collections.Generic import List\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nview = doc.ActiveView\r\n\r\nelements = UnwrapElement(IN[0])\r\n\r\nif not isinstance(elements, list):\r\n    elements = [elements]\r\n\r\n# Circuit oluşturmak için Id listesi\r\nelementIds = List[ElementId]()\r\nfor e in elements:\r\n    elementIds.Add(e.Id)\r\n\r\n# İlk WireType'ı bul\r\nwireType = FilteredElementCollector(doc)\\\r\n    .OfClass(WireType)\\\r\n    .FirstElement()\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\n# Power Circuit oluştur\r\ncircuit = ElectricalSystem.Create(\r\n    doc,\r\n    elementIds,\r\n    ElectricalSystemType.PowerCircuit\r\n)\r\n\r\n\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = circuit",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "d9c672912c064c829056a8625446471b",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "c49069c5438d4081986a7cff939330ef",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "eb1dc83b29154122bae6a5c252372e4e",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nclr.AddReference(\"RevitServices\")\r\n\r\nfrom Autodesk.Revit.DB import *\r\nfrom Autodesk.Revit.DB.Electrical import *\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nfrom System.Collections.Generic import List\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nview = doc.ActiveView\r\n\r\nelements = UnwrapElement(IN[0])\r\n\r\nif not isinstance(elements, list):\r\n    elements = [elements]\r\n\r\n\r\n# -----------------------------\r\n# Helper: element point al\r\n# -----------------------------\r\ndef get_point(e):\r\n    loc = e.Location\r\n\r\n    if hasattr(loc, \"Point\"):\r\n        return loc.Point\r\n\r\n    elif hasattr(loc, \"Curve\"):\r\n        return loc.Curve.Evaluate(0.5, True)\r\n\r\n    return None\r\n\r\n\r\n# -----------------------------\r\n# Elemanları (element, point) yap\r\n# -----------------------------\r\nelem_points = [(e, get_point(e)) for e in elements]\r\nelem_points = [ep for ep in elem_points if ep[1] is not None]\r\n\r\n\r\n# -----------------------------\r\n# Nearest Neighbor sorting (ip gibi sıralama)\r\n# -----------------------------\r\nordered = []\r\n\r\ncurrent = elem_points[0]\r\nordered.append(current)\r\n\r\nremaining = elem_points[1:]\r\n\r\nwhile remaining:\r\n    last_pt = current[1]\r\n\r\n    next_index = min(\r\n        range(len(remaining)),\r\n        key=lambda i: last_pt.DistanceTo(remaining[i][1])\r\n    )\r\n\r\n    current = remaining.pop(next_index)\r\n    ordered.append(current)\r\n\r\n\r\n# sıralı eleman ve noktalar\r\nelements = [e for e, p in ordered]\r\npts = [p for e, p in ordered]\r\n\r\n\r\n# -----------------------------\r\n# Circuit için Id listesi\r\n# -----------------------------\r\nelementIds = List[ElementId]()\r\nfor e in elements:\r\n    elementIds.Add(e.Id)\r\n\r\n\r\n# WireType al\r\nwireType = FilteredElementCollector(doc)\\\r\n    .OfClass(WireType)\\\r\n    .FirstElement()\r\n\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\n\r\n# -----------------------------\r\n# Power Circuit oluştur\r\n# -----------------------------\r\ncircuit = ElectricalSystem.Create(\r\n    doc,\r\n    elementIds,\r\n    ElectricalSystemType.PowerCircuit\r\n)\r\n\r\n\r\nwires = []\r\n\r\n\r\n# -----------------------------\r\n# Wire üretimi (Arc routing)\r\n# -----------------------------\r\nfor i in range(len(pts) - 1):\r\n\r\n    p1 = pts[i]\r\n    p2 = pts[i + 1]\r\n\r\n    mid = XYZ(\r\n        (p1.X + p2.X) / 2.0,\r\n        (p1.Y + p2.Y) / 2.0,\r\n        (p1.Z + p2.Z) / 2.0\r\n    )\r\n\r\n    # arc offset (yukarı kaldırma)\r\n    arcPoint = XYZ(\r\n        mid.X,\r\n        mid.Y + (p1.DistanceTo(p2) * 0.2),\r\n        mid.Z\r\n    )\r\n\r\n    wirePts = List[XYZ]()\r\n    wirePts.Add(p1)\r\n    wirePts.Add(arcPoint)\r\n    wirePts.Add(p2)\r\n\r\n    try:\r\n        wire = Wire.Create(\r\n            doc,\r\n            wireType.Id,\r\n            view.Id,\r\n            WiringType.Arc,\r\n            wirePts,\r\n            None,\r\n            None\r\n        )\r\n\r\n        wires.append(wire)\r\n\r\n    except:\r\n        pass\r\n\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\n\r\nOUT = circuit, wires",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "f8e22b63f8f241d682586f8591b02bfd",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "5b0a4ff9952e415987d8f30d9ce59c3e",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "cdf55dc2bab144e4aed02e63ed5edcd0",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nclr.AddReference(\"RevitServices\")\r\n\r\nfrom Autodesk.Revit.DB import *\r\nfrom Autodesk.Revit.DB.Electrical import *\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nfrom System.Collections.Generic import List\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n\r\nelements = UnwrapElement(IN[0])\r\n\r\nif not isinstance(elements, list):\r\n    elements = [elements]\r\n\r\n\r\n# -----------------------------\r\n# Point al\r\n# -----------------------------\r\ndef get_point(e):\r\n    loc = e.Location\r\n\r\n    if hasattr(loc, \"Point\"):\r\n        return loc.Point\r\n\r\n    elif hasattr(loc, \"Curve\"):\r\n        return loc.Curve.Evaluate(0.5, True)\r\n\r\n    return None\r\n\r\n\r\n# -----------------------------\r\n# Elemanları sırala (ip gibi)\r\n# -----------------------------\r\nelem_points = [(e, get_point(e)) for e in elements]\r\nelem_points = [ep for ep in elem_points if ep[1] is not None]\r\n\r\nordered = []\r\n\r\ncurrent = elem_points[0]\r\nordered.append(current)\r\n\r\nremaining = elem_points[1:]\r\n\r\nwhile remaining:\r\n    last_pt = current[1]\r\n\r\n    next_index = min(\r\n        range(len(remaining)),\r\n        key=lambda i: last_pt.DistanceTo(remaining[i][1])\r\n    )\r\n\r\n    current = remaining.pop(next_index)\r\n    ordered.append(current)\r\n\r\n\r\nelements = [e for e, p in ordered]\r\n\r\n\r\n# -----------------------------\r\n# ElementId list\r\n# -----------------------------\r\nelementIds = List[ElementId]()\r\nfor e in elements:\r\n    elementIds.Add(e.Id)\r\n\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\n\r\n# -----------------------------\r\n# MEVCUT circuit varsa silme / yeniden oluşturma yaklaşımı\r\n# (Revit davranışı: sistem yeniden çözülür)\r\n# -----------------------------\r\n\r\ncircuit = ElectricalSystem.Create(\r\n    doc,\r\n    elementIds,\r\n    ElectricalSystemType.PowerCircuit\r\n)\r\n\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\n\r\n# -----------------------------\r\n# OUTPUT\r\n# -----------------------------\r\nOUT = circuit",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "8105842fb5ee4f63bc08774de8b417a6",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "4c79fb6e6b6e48ec8aa762fc9e0cc7ab",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "a5dac89c32e94d94b084234b9dc9fe12",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nclr.AddReference(\"RevitServices\")\r\n\r\nfrom Autodesk.Revit.DB import *\r\nfrom Autodesk.Revit.DB.Electrical import *\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nfrom System.Collections.Generic import List\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n\r\nelements = UnwrapElement(IN[0])\r\n\r\nif not isinstance(elements, list):\r\n    elements = [elements]\r\n\r\n\r\n# -----------------------------\r\n# Point helper (sorting için)\r\n# -----------------------------\r\ndef get_point(e):\r\n    loc = e.Location\r\n    if hasattr(loc, \"Point\"):\r\n        return loc.Point\r\n    elif hasattr(loc, \"Curve\"):\r\n        return loc.Curve.Evaluate(0.5, True)\r\n    return None\r\n\r\n\r\n# -----------------------------\r\n# Nearest neighbor sorting\r\n# -----------------------------\r\nelem_points = [(e, get_point(e)) for e in elements]\r\nelem_points = [ep for ep in elem_points if ep[1] is not None]\r\n\r\nordered = []\r\ncurrent = elem_points[0]\r\nordered.append(current)\r\n\r\nremaining = elem_points[1:]\r\n\r\nwhile remaining:\r\n    last_pt = current[1]\r\n\r\n    next_index = min(\r\n        range(len(remaining)),\r\n        key=lambda i: last_pt.DistanceTo(remaining[i][1])\r\n    )\r\n\r\n    current = remaining.pop(next_index)\r\n    ordered.append(current)\r\n\r\nelements = [e for e, p in ordered]\r\n\r\n\r\n# -----------------------------\r\n# Connector toplama\r\n# -----------------------------\r\nconnectors = []\r\n\r\nfor e in elements:\r\n    try:\r\n        conn_mgr = e.MEPModel.ConnectorManager\r\n        for c in conn_mgr.Connectors:\r\n            if c.Domain == Domain.DomainElectrical:\r\n                connectors.append(c)\r\n                break\r\n    except:\r\n        pass\r\n\r\n\r\n# en az 2 connector gerekli\r\nif len(connectors) < 2:\r\n    OUT = \"No valid electrical connectors found\"\r\n    raise Exception(\"No valid connectors\")\r\n\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\n\r\n# -----------------------------\r\n# Electrical System oluştur\r\n# -----------------------------\r\nref_connector = connectors[0]\r\n\r\nother_connectors = List[Connector]()\r\nfor c in connectors[1:]:\r\n    other_connectors.Add(c)\r\n\r\n\r\nsystem = ElectricalSystem.CreateElectricalSystem(\r\n    ref_connector,\r\n    other_connectors,\r\n    ElectricalSystemType.PowerCircuit\r\n)\r\n\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\n\r\nOUT = system",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "606b119f45074656b2509e243a0bf025",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "05456199139144968ec687af3dadb75d",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "d31d0619ae664303a4fc99245d3a63c8",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CustomNodes.Function, DynamoCore",
+      "FunctionSignature": "bb728412-09f1-4839-8418-ae69559496e4",
+      "FunctionType": "Graph",
+      "Id": "17cdfe35d6624f9f805e613b9d9e71ac",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "0c5ced6bc8554eb7891dd4d14addf476",
+          "Name": "Elems",
+          "Description": "var[]..[]",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "976ba4a201714c8f80db972cbaf41a00",
+          "Name": "powerType",
+          "Description": "var\nDefault value : null",
+          "UsingDefaultValue": true,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "a81d4adf5474495c96cb87dd57bd5fd2",
+          "Name": "Circuit",
+          "Description": "return value",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Auto",
+      "Description": "Powers list of elements"
+    },
+    {
+      "ConcreteType": "CoreNodeModels.CreateList, CoreNodeModels",
+      "VariableInputPorts": true,
+      "Id": "9c39873dd63d4f039ccabc0bc997ac30",
+      "NodeType": "ExtensionNode",
+      "Inputs": [
+        {
+          "Id": "bec04636ed3741238952e0fac3bffb4d",
+          "Name": "item0",
+          "Description": "Item Index #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "4534e8eb00594f0cb3f524cb756a6929",
+          "Name": "list",
+          "Description": "A list (type: var[]..[])",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Makes a new list from the given inputs"
+    },
+    {
+      "ConcreteType": "CoreNodeModels.Input.BoolSelector, CoreNodeModels",
+      "Id": "2b7aefb61f884ea4a52b7e355a323274",
+      "NodeType": "BooleanInputNode",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "ebcd9a8d751f4a4083fd791423a309fc",
+          "Name": "",
+          "Description": "Boolean",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Enables selection between True and False",
+      "InputValue": false
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\n\r\n# 1. Revit API Kütüphaneleri\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\nfrom Autodesk.Revit.DB.Electrical import *\r\n\r\n# 2. Dynamo Revit Servisleri\r\nclr.AddReference('RevitServices')\r\nimport RevitServices\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\n# 3. .NET System Kütüphanesi\r\nclr.AddReference(\"System\")\r\nfrom System.Collections.Generic import List\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n# --- GİRDİ İŞLEME (FLATTEN LIST İÇİN) ---\r\ndef process_input(inp):\r\n    # Dynamo'dan gelen veri listeyse (Flatten liste dahil), hepsini sarmaldan (Unwrap) çıkarır\r\n    if isinstance(inp, list):\r\n        return [UnwrapElement(i) for i in inp if i is not None]\r\n    else:\r\n        return [UnwrapElement(inp)] if inp is not None else []\r\n\r\n# IN[0]'dan gelen flatten listeyi işliyoruz (IN[1] araması kaldırıldı)\r\nelements = process_input(IN[0])\r\n\r\n# --- YARDIMCI FONKSİYON ---\r\ndef get_electrical_connector(element):\r\n    \"\"\"Elemanın üzerindeki ilk elektriksel bağlantı noktasını (connector) bulur.\"\"\"\r\n    if hasattr(element, 'MEPModel') and element.MEPModel:\r\n        mep_model = element.MEPModel\r\n        if mep_model.ConnectorManager:\r\n            for conn in mep_model.ConnectorManager.Connectors:\r\n                if conn.Domain == Domain.DomainElectrical:\r\n                    return conn\r\n    return None\r\n\r\noutput = []\r\n\r\nif len(elements) < 2:\r\n    output.append(\"Uyarı: İşlem yapabilmek için IN[0] girişine en az 2 eleman bağlamalısınız.\")\r\nelse:\r\n    # Revit API'nin istediği C# ElementId listesini oluştur\r\n    electComponents = List[ElementId]()\r\n    for el in elements:\r\n        electComponents.Add(el.Id)\r\n\r\n    view = doc.ActiveView\r\n    wire_type = FilteredElementCollector(doc).OfClass(WireType).FirstElement()\r\n\r\n    # İşlemi (Transaction) Başlat\r\n    TransactionManager.Instance.EnsureInTransaction(doc)\r\n    \r\n    try:\r\n        # 1. Güç Devresini (Power Circuit) Oluştur\r\n        # IN[1] yerine doğrudan 'ElectricalSystemType.PowerCircuit' komutunu sabit olarak veriyoruz\r\n        new_circuit = ElectricalSystem.Create(doc, electComponents, ElectricalSystemType.PowerCircuit)\r\n        \r\n        # 2. Plana Arc Wire'ları Çiz\r\n        if wire_type:\r\n            for i in range(len(elements) - 1):\r\n                elem1 = elements[i]\r\n                elem2 = elements[i+1]\r\n                \r\n                conn1 = get_electrical_connector(elem1)\r\n                conn2 = get_electrical_connector(elem2)\r\n                \r\n                if not conn1 or not conn2:\r\n                    continue # Konnektör yoksa atla\r\n                    \r\n                pt1 = conn1.Origin\r\n                pt2 = conn2.Origin\r\n                \r\n                # Yayın kavis noktasını hesapla\r\n                mid_pt = (pt1 + pt2) / 2.0\r\n                direction = (pt2 - pt1).Normalize()\r\n                up = XYZ.BasisZ\r\n                perp = direction.CrossProduct(up).Normalize()\r\n                \r\n                # Eğimi mesafenin %20'si kadar ayarla\r\n                offset_dist = pt1.DistanceTo(pt2) * 0.2 \r\n                arc_pt = mid_pt + perp * offset_dist\r\n                \r\n                # Kablo rotası\r\n                wire_points = List[XYZ]()\r\n                wire_points.Add(pt1)\r\n                wire_points.Add(arc_pt)\r\n                wire_points.Add(pt2)\r\n                \r\n                # Revit'e kabloyu çizdir\r\n                Wire.Create(doc, wire_type.Id, view.Id, WiringType.Arc, wire_points, conn1, conn2)\r\n                \r\n            output.append(\"Başarılı: Güç Devresi (Power Circuit) ve Arc Wire bağlantıları oluşturuldu.\")\r\n        else:\r\n            output.append(\"Devre oluşturuldu ancak projede Wire Type (Kablo Tipi) bulunamadığı için çizim yapılamadı.\")\r\n\r\n    except Exception as e:\r\n        output.append(\"İşlem Hatası: \" + str(e))\r\n\r\n    # İşlemi Tamamla\r\n    TransactionManager.Instance.TransactionTaskDone()\r\n\r\n# Sonucu Dışarı Aktar\r\nOUT = output",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "b44fe4071e474e30a640840e692f4127",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "4f35910bb42441d7bc311eb5eb2b7e1d",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "f0706f804a1b45339d081e0ec2901663",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "\r\nimport clr\r\nclr.AddReference(\"RevitServices\")\r\nimport RevitServices\r\nfrom RevitServices.Persistence import DocumentManager\r\n\r\n# 8 ve 9. satırların yerine gelecek kısım:\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nuidoc = DocumentManager.Instance.CurrentUIApplication.ActiveUIDocument\r\n\r\n\r\ndef get_electrical_connector(element):\r\n    \"\"\"Elemanın üzerindeki ilk elektriksel bağlantı noktasını (connector) bulur.\"\"\"\r\n    mep_model = element.MEPModel\r\n    if mep_model and mep_model.ConnectorManager:\r\n        for conn in mep_model.ConnectorManager.Connectors:\r\n            if conn.Domain == Domain.DomainElectrical:\r\n                return conn\r\n    return None\r\n\r\ndef create_power_circuit_and_wires():\r\n    # 1. Seçilen elemanları al\r\n    selection_ids = uidoc.Selection.GetElementIds()\r\n    if selection_ids.Count < 2:\r\n        print(\"Lütfen birbirine bağlamak için en az 2 elektrik elemanı seçin.\")\r\n        return\r\n\r\n    elements = [doc.GetElement(id) for id in selection_ids]\r\n    \r\n    # Elemanları sisteme eklemek için List[ElementId] oluştur\r\n    element_id_list = List[ElementId]()\r\n    for id in selection_ids:\r\n        element_id_list.Add(id)\r\n\r\n    # Geçerli görünümü ve ilk tel tipini al\r\n    view = doc.ActiveView\r\n    wire_type = FilteredElementCollector(doc).OfClass(WireType).FirstElement()\r\n\r\n    if not wire_type:\r\n        print(\"Projeye yüklü bir Wire Type (Kablo Tipi) bulunamadı.\")\r\n        return\r\n\r\n    # İşlemi başlat\r\n    t = Transaction(doc, \"Power Circuit ve Arc Wire Oluştur\")\r\n    t.Start()\r\n\r\n    try:\r\n        # 2. Güç Devresini (Power Circuit) Oluştur\r\n        new_circuit = ElectricalSystem.Create(doc, element_id_list, ElectricalSystemType.PowerCircuit)\r\n        \r\n        # 3. Elemanlar arasına Arc Wire çiz\r\n        for i in range(len(elements) - 1):\r\n            elem1 = elements[i]\r\n            elem2 = elements[i+1]\r\n            \r\n            conn1 = get_electrical_connector(elem1)\r\n            conn2 = get_electrical_connector(elem2)\r\n            \r\n            if not conn1 or not conn2:\r\n                continue # Eğer connector yoksa atla\r\n                \r\n            pt1 = conn1.Origin\r\n            pt2 = conn2.Origin\r\n            \r\n            # Yayın tepe noktasını (arc midpoint) hesapla\r\n            mid_pt = (pt1 + pt2) / 2.0\r\n            direction = (pt2 - pt1).Normalize()\r\n            up = XYZ.BasisZ\r\n            \r\n            # Yön vektörüne dik (perpendicular) bir vektör bul\r\n            perp = direction.CrossProduct(up).Normalize()\r\n            \r\n            # Yay derinliği için mesafenin %20'si kadar offset ver\r\n            offset_dist = pt1.DistanceTo(pt2) * 0.2 \r\n            arc_pt = mid_pt + perp * offset_dist\r\n            \r\n            # Telin geçeceği noktaları listeye ekle\r\n            wire_points = List[XYZ]()\r\n            wire_points.Add(pt1)\r\n            wire_points.Add(arc_pt)\r\n            wire_points.Add(pt2)\r\n            \r\n            # Arc Wire'ı oluştur\r\n            Wire.Create(doc, wire_type.Id, view.Id, WiringType.Arc, wire_points, conn1, conn2)\r\n            \r\n        print(\"Güç devresi başarıyla oluşturuldu ve Arc Wire'lar eklendi.\")\r\n        t.Commit()\r\n        \r\n    except Exception as e:\r\n        print(\"Bir hata oluştu: \" + str(e))\r\n        t.RollBack()\r\n\r\n# Fonksiyonu çalıştır\r\ncreate_power_circuit_and_wires()",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "79d5378ff7974a9b8a4494b879e0e8f8",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "afd24559da1c46758cafd14f05067b27",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "11aeecd34bf44143b79391826fac5354",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\nimport sys\r\nimport traceback\r\n\r\n# 1. Revit API Kütüphaneleri\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\nfrom Autodesk.Revit.DB.Electrical import *\r\n\r\n# 2. Dynamo Revit Servisleri\r\nclr.AddReference('RevitServices')\r\nimport RevitServices\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\n# 3. .NET System Kütüphanesi\r\nclr.AddReference(\"System\")\r\nfrom System.Collections.Generic import List\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n# --- GİRDİ İŞLEME (CPYTHON UYUMLU KESİN ÇÖZÜM) ---\r\n# Dynamo'nun C# tabanlı listelerini CPython'da hatasız düzleştirmek (flatten) için\r\ndef get_flat_unwrapped(input_data):\r\n    out_list = []\r\n    # Gelen veri iterasyona uygunsa ve string değilse, içini kazı\r\n    if hasattr(input_data, '__iter__') and not isinstance(input_data, str):\r\n        for item in input_data:\r\n            out_list.extend(get_flat_unwrapped(item))\r\n    else:\r\n        # Tekil elemana ulaşıldığında Revit elemanına çevir (Unwrap)\r\n        if input_data is not None:\r\n            out_list.append(UnwrapElement(input_data))\r\n    return out_list\r\n\r\n# IN[0]'dan gelen veriyi güvenle çekiyoruz\r\nelements = get_flat_unwrapped(IN[0])\r\n\r\n# --- YARDIMCI FONKSİYON ---\r\ndef get_electrical_connector(element):\r\n    \"\"\"Elemanın üzerindeki ilk elektriksel bağlantı noktasını (connector) bulur.\"\"\"\r\n    if hasattr(element, 'MEPModel') and element.MEPModel:\r\n        mep_model = element.MEPModel\r\n        if mep_model.ConnectorManager:\r\n            for conn in mep_model.ConnectorManager.Connectors:\r\n                if conn.Domain == Domain.DomainElectrical:\r\n                    return conn\r\n    return None\r\n\r\noutput = []\r\n\r\nif len(elements) < 2:\r\n    output.append(\"Uyarı: İşlem yapabilmek için IN[0] girişine en az 2 adet eleman bağlamalısınız.\")\r\nelse:\r\n    # Hata yakalama bloğu başlat\r\n    try:\r\n        # Revit API'nin istediği C# ElementId listesini oluştur\r\n        electComponents = List[ElementId]()\r\n        for el in elements:\r\n            electComponents.Add(el.Id)\r\n\r\n        view = doc.ActiveView\r\n        wire_type = FilteredElementCollector(doc).OfClass(WireType).FirstElement()\r\n\r\n        # İşlemi (Transaction) Başlat\r\n        TransactionManager.Instance.EnsureInTransaction(doc)\r\n        \r\n        # 1. Güç Devresini (Power Circuit) Oluştur\r\n        new_circuit = ElectricalSystem.Create(doc, electComponents, ElectricalSystemType.PowerCircuit)\r\n        \r\n        # 2. Plana Arc Wire'ları Çiz\r\n        if wire_type:\r\n            for i in range(len(elements) - 1):\r\n                elem1 = elements[i]\r\n                elem2 = elements[i+1]\r\n                \r\n                conn1 = get_electrical_connector(elem1)\r\n                conn2 = get_electrical_connector(elem2)\r\n                \r\n                if not conn1 or not conn2:\r\n                    continue # Konnektör yoksa atla\r\n                    \r\n                pt1 = conn1.Origin\r\n                pt2 = conn2.Origin\r\n                \r\n                # --- UNSUPPORTED TYPE HATASININ ÇÖZÜM NOKTASI ---\r\n                # CPython'da (+, -, *, /) operatörleri yerine Revit API metotlarını kullanıyoruz\r\n                \r\n                # mid_pt = (pt1 + pt2) / 2.0 yerine:\r\n                mid_pt = pt1.Add(pt2).Multiply(0.5)\r\n                \r\n                # direction = (pt2 - pt1).Normalize() yerine:\r\n                direction = pt2.Subtract(pt1).Normalize()\r\n                \r\n                up = XYZ.BasisZ\r\n                perp = direction.CrossProduct(up).Normalize()\r\n                \r\n                # offset_dist = pt1.DistanceTo(pt2) * 0.2\r\n                offset_dist = pt1.DistanceTo(pt2) * 0.2 \r\n                \r\n                # arc_pt = mid_pt + perp * offset_dist yerine:\r\n                arc_pt = mid_pt.Add(perp.Multiply(offset_dist))\r\n                \r\n                # Kablo rotası listesini oluştur\r\n                wire_points = List[XYZ]()\r\n                wire_points.Add(pt1)\r\n                wire_points.Add(arc_pt)\r\n                wire_points.Add(pt2)\r\n                \r\n                # Revit'e kabloyu çizdir\r\n                Wire.Create(doc, wire_type.Id, view.Id, WiringType.Arc, wire_points, conn1, conn2)\r\n                \r\n            output.append(\"Başarılı: Güç Devresi (Power Circuit) ve Arc Wire bağlantıları oluşturuldu.\")\r\n        else:\r\n            output.append(\"Devre oluşturuldu ancak projede Wire Type (Kablo Tipi) bulunamadığı için çizim yapılamadı.\")\r\n\r\n        # İşlemi Tamamla\r\n        TransactionManager.Instance.TransactionTaskDone()\r\n\r\n    except Exception as e:\r\n        # Eğer hata verirse işlemi güvenli şekilde kapat ve sorunu yazdır\r\n        TransactionManager.Instance.TransactionTaskDone()\r\n        output.append(\"İşlem Hatası:\\n\" + traceback.format_exc())\r\n\r\n# Sonucu Dışarı Aktar\r\nOUT = output",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "fd9110494722481aa1a8d39d9991f342",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "7e9f10bf3381464589cd0c3822290fe4",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "8c987e9293d9493b98f51e13523d37cb",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "CoreNodeModels.Input.BoolSelector, CoreNodeModels",
+      "Id": "0a4bb4a219a343eda49d6a7849899cd1",
+      "NodeType": "BooleanInputNode",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "5810bcef45e2472299d94506090ceb3f",
+          "Name": "",
+          "Description": "Boolean",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Enables selection between True and False",
+      "InputValue": false
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\n\r\n# 1. Revit API Kütüphaneleri\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\nfrom Autodesk.Revit.DB.Electrical import *\r\n\r\n# 2. Dynamo Revit Servisleri\r\nclr.AddReference('RevitServices')\r\nimport RevitServices\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\n# 3. Dynamo Geometry & Element Dönüşümleri (ToDSType için)\r\nclr.AddReference('RevitNodes')\r\nimport Revit\r\nclr.ImportExtensions(Revit.Elements)\r\n\r\n# Aktif dokümanı ve görünümü al\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nuidoc = DocumentManager.Instance.CurrentUIApplication.ActiveUIDocument\r\nview = uidoc.ActiveView\r\n\r\n# --- CPYTHON UYUMLU GİRDİ İŞLEME ---\r\n# Try-Except ile \"bu liste mi?\" diye sormak yerine, doğrudan tip kontrolü yapıyoruz.\r\nraw_input = IN[0]\r\n\r\nif isinstance(raw_input, list):\r\n    circuits = [UnwrapElement(i) for i in raw_input if i is not None]\r\nelse:\r\n    circuits = [UnwrapElement(raw_input)] if raw_input is not None else []\r\n\r\n# IN[1] üzerinden WiringType belirleme (Varsayılan olarak Arc)\r\nis_chamfer = IN[1] if IN[1] is not None else False\r\nwiring_type = WiringType.Chamfer if is_chamfer else WiringType.Arc\r\n\r\nout_wires = []\r\n\r\n# İşlemi Başlat\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\ntry:\r\n    for circuit in circuits:\r\n        # Devre (ElectricalSystem) objesi üzerinden otomatik kabloları oluşturur\r\n        # NewWires metodu, oluşturulan telleri içeren bir ElementSet döndürür.\r\n        created_wires = circuit.NewWires(view, wiring_type)\r\n        \r\n        # Oluşturulan telleri yakalayıp Dynamo formatına (ToDSType) çeviriyoruz\r\n        if created_wires:\r\n            for wire in created_wires:\r\n                out_wires.append(wire.ToDSType(False))\r\n                \r\nexcept Exception as e:\r\n    # Olası bir API çökmesini (örneğin devre zaten telliyse) Dynamo'ya yansıtmadan yakala\r\n    out_wires.append(\"İşlem Hatası: \" + str(e))\r\n\r\n# İşlemi Tamamla\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\n# Sonucu Dışarı Aktar\r\nOUT = out_wires",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "10326e3312b94f70a5cd4b78a4b6e6e6",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "95f33ea5817b492e86c5a6d476fead6c",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "b60ea9d74fcf46d081c3514f82270ace",
+          "Name": "IN[1]",
+          "Description": "Input #1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "5375fe0fe872432fb42adeaf4bdca0d5",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "Dynamo.Nodes.DSModelElementsSelection, DSRevitNodesUI",
+      "NodeType": "ExtensionNode",
+      "InstanceId": [
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b07b0",
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b07fe",
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b086a",
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b08bc",
+        "744cdb9e-cea6-4cec-9d2c-df6e0e07d305-001b08f6"
+      ],
+      "Id": "eff0d07f590f4876a219e3332c7f7dfc",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "4fc27c21356243fbac0e4564a4897754",
+          "Name": "Elements",
+          "Description": "The selected elements.",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Select multiple elements from the Revit document."
+    }
+  ],
+  "Connectors": [
+    {
+      "Start": "ebb105e92e4f49d497571586d60f2b90",
+      "End": "5b0a4ff9952e415987d8f30d9ce59c3e",
+      "Id": "c877ba9b08914744ad3c286e8d2c52c3",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "ebb105e92e4f49d497571586d60f2b90",
+      "End": "4c79fb6e6b6e48ec8aa762fc9e0cc7ab",
+      "Id": "9d7206df4e384f63b932cbcca72e41b6",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "ebb105e92e4f49d497571586d60f2b90",
+      "End": "05456199139144968ec687af3dadb75d",
+      "Id": "ef1ff7ba10fd462287ec4c49ecab7fa5",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "ebb105e92e4f49d497571586d60f2b90",
+      "End": "4f35910bb42441d7bc311eb5eb2b7e1d",
+      "Id": "0eca1c68688b48ceaf0908ed80f4c4f9",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "ebb105e92e4f49d497571586d60f2b90",
+      "End": "afd24559da1c46758cafd14f05067b27",
+      "Id": "6501355b9fd84078909afeb1d83b189f",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "ebb105e92e4f49d497571586d60f2b90",
+      "End": "7e9f10bf3381464589cd0c3822290fe4",
+      "Id": "db939ed6c8904915b80b9c3db6c38c4a",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "eb1dc83b29154122bae6a5c252372e4e",
+      "End": "95f33ea5817b492e86c5a6d476fead6c",
+      "Id": "c846df459bea41ea87833d62ca3b52b1",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "4534e8eb00594f0cb3f524cb756a6929",
+      "End": "0c5ced6bc8554eb7891dd4d14addf476",
+      "Id": "0cd0705205044cc4870793e11e79fe8f",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "ebcd9a8d751f4a4083fd791423a309fc",
+      "End": "976ba4a201714c8f80db972cbaf41a00",
+      "Id": "c77f990fbc824efeb3faa9b11f6c0209",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "5810bcef45e2472299d94506090ceb3f",
+      "End": "b60ea9d74fcf46d081c3514f82270ace",
+      "Id": "e0b584a2daed4588b016100bf468be1a",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "4fc27c21356243fbac0e4564a4897754",
+      "End": "c49069c5438d4081986a7cff939330ef",
+      "Id": "79058d4898314c9685849d7b29f9eff6",
+      "IsHidden": "False"
+    }
+  ],
+  "Dependencies": [
+    "bb728412-09f1-4839-8418-ae69559496e4"
+  ],
+  "NodeLibraryDependencies": [
+    {
+      "Name": "RIE",
+      "Version": "2021.7.3",
+      "ReferenceType": "Package",
+      "Nodes": [
+        "17cdfe35d6624f9f805e613b9d9e71ac"
+      ]
+    }
+  ],
+  "EnableLegacyPolyCurveBehavior": true,
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "3.6",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "9.1",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "3.6.1.9895",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "e61663da1d99426a9d2f3e0dff2a820d",
+        "Name": "Select Model Elements",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 113.10285638009373,
+        "Y": 527.9546664394129
+      },
+      {
+        "Id": "d9c672912c064c829056a8625446471b",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 421.1633112851423,
+        "Y": -1065.330891328536
+      },
+      {
+        "Id": "f8e22b63f8f241d682586f8591b02bfd",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": true,
+        "X": 808.3921165437434,
+        "Y": 1078.9484308735814
+      },
+      {
+        "Id": "8105842fb5ee4f63bc08774de8b417a6",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": true,
+        "X": 1115.859437753401,
+        "Y": 1001.8954850047921
+      },
+      {
+        "Id": "606b119f45074656b2509e243a0bf025",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": true,
+        "X": 837.948653262005,
+        "Y": 1296.2110491318074
+      },
+      {
+        "Id": "17cdfe35d6624f9f805e613b9d9e71ac",
+        "Name": "RIE_PowerElements",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": true,
+        "X": 1574.0093721837702,
+        "Y": 905.295690626845
+      },
+      {
+        "Id": "9c39873dd63d4f039ccabc0bc997ac30",
+        "Name": "List Create",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1322.7523957821402,
+        "Y": 1159.5395494946079
+      },
+      {
+        "Id": "2b7aefb61f884ea4a52b7e355a323274",
+        "Name": "Boolean",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 962.7058504638724,
+        "Y": 844.8591855978602
+      },
+      {
+        "Id": "b44fe4071e474e30a640840e692f4127",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": true,
+        "X": 1335.0830380103794,
+        "Y": 584.8370566931133
+      },
+      {
+        "Id": "79d5378ff7974a9b8a4494b879e0e8f8",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": true,
+        "X": 731.8674676741136,
+        "Y": 117.39641483423975
+      },
+      {
+        "Id": "fd9110494722481aa1a8d39d9991f342",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": true,
+        "X": 674.6829328233543,
+        "Y": 434.77278082861676
+      },
+      {
+        "Id": "0a4bb4a219a343eda49d6a7849899cd1",
+        "Name": "Boolean",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 306.16861087232246,
+        "Y": -858.144854595423
+      },
+      {
+        "Id": "10326e3312b94f70a5cd4b78a4b6e6e6",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 932.7084651718089,
+        "Y": -1069.4545898823214
+      },
+      {
+        "Id": "eff0d07f590f4876a219e3332c7f7dfc",
+        "Name": "Select Model Elements",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 122.61777529966503,
+        "Y": -1063.9890329271973
+      }
+    ],
+    "Annotations": [
+      {
+        "Id": "9d26167ee14c4aada8d61e64b2301325",
+        "Title": "Shared",
+        "DescriptionText": "Description <Double click here to edit group description>",
+        "IsExpanded": true,
+        "WidthAdjustment": 0.0,
+        "HeightAdjustment": 0.0,
+        "Nodes": [
+          "d9c672912c064c829056a8625446471b",
+          "0a4bb4a219a343eda49d6a7849899cd1",
+          "10326e3312b94f70a5cd4b78a4b6e6e6",
+          "eff0d07f590f4876a219e3332c7f7dfc"
+        ],
+        "HasNestedGroups": false,
+        "Left": 112.61777529966503,
+        "Top": -1142.4545898823214,
+        "Width": 1004.0906898721439,
+        "Height": 416.30973528689844,
+        "FontSize": 36.0,
+        "GroupStyleId": "00000000-0000-0000-0000-000000000000",
+        "InitialTop": -1069.4545898823214,
+        "InitialHeight": 380.93995541347886,
+        "TextblockHeight": 63.0,
+        "Background": "#FFBB87C6"
+      },
+      {
+        "Id": "60c973f27fd7423c84f2ae971ca415db",
+        "Title": "WIP",
+        "DescriptionText": "Description <Double click here to edit group description>",
+        "IsExpanded": true,
+        "WidthAdjustment": 0.0,
+        "HeightAdjustment": 0.0,
+        "Nodes": [
+          "e61663da1d99426a9d2f3e0dff2a820d",
+          "f8e22b63f8f241d682586f8591b02bfd",
+          "8105842fb5ee4f63bc08774de8b417a6",
+          "606b119f45074656b2509e243a0bf025",
+          "17cdfe35d6624f9f805e613b9d9e71ac",
+          "9c39873dd63d4f039ccabc0bc997ac30",
+          "2b7aefb61f884ea4a52b7e355a323274",
+          "b44fe4071e474e30a640840e692f4127",
+          "79d5378ff7974a9b8a4494b879e0e8f8",
+          "fd9110494722481aa1a8d39d9991f342"
+        ],
+        "HasNestedGroups": false,
+        "Left": 103.10285638009373,
+        "Top": 44.39641483423975,
+        "Width": 1711.9065158036765,
+        "Height": 1383.8146342975676,
+        "FontSize": 36.0,
+        "GroupStyleId": "00000000-0000-0000-0000-000000000000",
+        "InitialTop": 117.39641483423975,
+        "InitialHeight": 1340.8146342975676,
+        "TextblockHeight": 63.0,
+        "Background": "#FFC1D676"
+      }
+    ],
+    "X": 243.11400104741563,
+    "Y": 1119.2107798743623,
+    "Zoom": 0.6806240724945156
+  }
+}

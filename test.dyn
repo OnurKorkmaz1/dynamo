@@ -1,0 +1,584 @@
+{
+  "Uuid": "3d36a1e3-7c2e-42e3-ac4e-ce2981135597",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "test",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "Dynamo.Nodes.DSModelElementSelection, DSRevitNodesUI",
+      "NodeType": "ExtensionNode",
+      "InstanceId": [
+        "f59a8dc4-b709-4c21-bf4c-86e69abac6ec-001963a3"
+      ],
+      "Id": "a94b567dbb174533b2e1ac2968b127dc",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "dd60847699bc4f0e8867feffec1897a6",
+          "Name": "Element",
+          "Description": "The selected elements.",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Select a model element from the document."
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.ZeroTouch.DSFunction, DynamoCore",
+      "Id": "d99a3817e6dd43b49b82874b4e205927",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "3172ed9c0cc74eb0be4b5e3277ee6633",
+          "Name": "element",
+          "Description": "Revit.Elements.Element",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "8818fc57fd324edbbcf87682982d637f",
+          "Name": "geometry[]",
+          "Description": "List of geometry from the element",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "FunctionSignature": "Revit.Elements.Element.Geometry",
+      "Replication": "Auto",
+      "Description": "Returns all geometry associated with an element. Ignores transforms when used with linked elements.\n\nElement.Geometry ( ): var[]"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.ZeroTouch.DSFunction, DynamoCore",
+      "Id": "b89c025c6d16467ca3d3df283a4aef5d",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "d102ef56af4c48d6a52a23c165868ad5",
+          "Name": "element",
+          "Description": "Revit.Elements.Element",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "b16338b7fb0a4562b6d2e38d77a62681",
+          "Name": "Surface[]",
+          "Description": "Surface[]",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "FunctionSignature": "Revit.Elements.Element.Faces",
+      "Replication": "Auto",
+      "Description": "The Faces in this Element\n\nElement.Faces: Surface[]"
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\nimport math\r\n\r\nclr.AddReference('RevitNodes')\r\nimport Revit\r\nclr.ImportExtensions(Revit.Elements)\r\nclr.ImportExtensions(Revit.GeometryConversion)\r\n\r\nclr.AddReference('RevitAPI')\r\nimport Autodesk\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference('ProtoGeometry')\r\nimport Autodesk.DesignScript.Geometry as DS\r\n\r\nelement = UnwrapElement(IN[0])\r\n\r\ndef get_centerline(elem):\r\n    # 1. Revit elemanının Geometri ayarlarını en yüksek detaya ayarlıyoruz\r\n    opt = Options()\r\n    opt.ComputeReferences = True\r\n    opt.DetailLevel = ViewDetailLevel.Fine\r\n    \r\n    geom_elem = elem.get_Geometry(opt)\r\n    solids = []\r\n    \r\n    # Elemana ait tüm Solid geometrileri topla\r\n    for g in geom_elem:\r\n        if isinstance(g, Solid) and g.Faces.Size > 0:\r\n            solids.append(g)\r\n        elif isinstance(g, GeometryInstance):\r\n            for ig in g.GetInstanceGeometry():\r\n                if isinstance(ig, Solid) and ig.Faces.Size > 0:\r\n                    solids.append(ig)\r\n\r\n    if not solids:\r\n        return \"Hata: Elemana ait Solid geometri bulunamadı.\"\r\n\r\n    # En büyük hacimli ana gövdeyi seç\r\n    solid = max(solids, key=lambda s: s.Volume)\r\n\r\n    # 2. Tüm Düzlemsel (Planar) Yüzeyleri Al\r\n    planar_faces = [f for f in solid.Faces if isinstance(f, PlanarFace)]\r\n\r\n    if not planar_faces:\r\n        return \"Hata: Eleman üzerinde düzlemsel (Planar) yüzey bulunamadı.\"\r\n\r\n    # Önce aşağı doğru bakan (Z bileşeni negatif olan) yüzeyleri filtrele\r\n    downward_faces = [f for f in planar_faces if f.FaceNormal.Z < -0.1]\r\n\r\n    # Eğer aşağı bakan yüzey varsa en alttakini seç, yoksa tüm düz yüzeylerden en alttakini seç\r\n    if downward_faces:\r\n        bottom_face = min(downward_faces, key=lambda f: f.Origin.Z)\r\n    else:\r\n        bottom_face = min(planar_faces, key=lambda f: f.Origin.Z)\r\n\r\n    # 3. Yüzeyin sınır döngülerini (Edge Loops) Dynamo PolyCurve'lerine çevir\r\n    loops = bottom_face.EdgeLoops\r\n    polycurves = []\r\n\r\n    for loop in loops:\r\n        curves = []\r\n        for edge in loop:\r\n            revit_curve = edge.AsCurve()\r\n            if revit_curve:\r\n                curves.append(revit_curve.ToProtoType())\r\n        if curves:\r\n            try:\r\n                polycurves.append(DS.PolyCurve.ByJoinedCurves(curves))\r\n            except:\r\n                continue\r\n\r\n    if len(polycurves) < 2:\r\n        return \"Uyarı: Tavanın iç ve dış çeperleri tam ayrılamadı veya iç boşluğu yok.\"\r\n\r\n    # Uzunluklarına göre sırala: En uzun olan dış çeper, bir sonraki iç çeperdir.\r\n    polycurves.sort(key=lambda pc: pc.Length, reverse=True)\r\n    outer_loop = polycurves[0]\r\n    inner_loop = polycurves[1]\r\n\r\n    # 4. Çerçeve kalınlığını (iç ve dış çeper arası mesafeyi) bul\r\n    pt_on_inner = inner_loop.PointAtParameter(0)\r\n    width = outer_loop.DistanceTo(pt_on_inner)\r\n    offset_dist = width / 2.0\r\n\r\n    # 5. Dış çeperi tam ortaya gelecek şekilde içeriye doğru offsetle\r\n    c1 = outer_loop.Offset(offset_dist)\r\n    c2 = outer_loop.Offset(-offset_dist)\r\n\r\n    # Doğru offset yönünü doğrula (uzunluğu iç çeper ile dış çeper arasında olmalı)\r\n    if inner_loop.Length < c1.Length < outer_loop.Length:\r\n        return c1\r\n    else:\r\n        return c2\r\n\r\ntry:\r\n    OUT = get_centerline(element)\r\nexcept Exception as e:\r\n    OUT = \"Bir hata oluştu: \" + str(e)",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "791dcd875c684c819f8dd2a13dc4ad79",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "d9f982be1d60462c9bbc3ba510d6c16c",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "93abc4aada104dd99f5877e182f33947",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.ZeroTouch.DSFunction, DynamoCore",
+      "Id": "0a3a89bd21a84c5b8c69897200c9117d",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "0175a18264cf410da8c5de9ba67aa1e2",
+          "Name": "curve",
+          "Description": "Autodesk.DesignScript.Geometry.Curve",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "72a8bd5963444cd59809ba13bb5052a4",
+          "Name": "param",
+          "Description": "The parameter at which to evaluate\n\ndouble\nDefault value : 0",
+          "UsingDefaultValue": true,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "6e1a2511c6e64339a8cf7594aacb4fb5",
+          "Name": "Point",
+          "Description": "Point",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "FunctionSignature": "Autodesk.DesignScript.Geometry.Curve.PointAtParameter@double",
+      "Replication": "Auto",
+      "Description": "Get a Point on the Curve at a specified parameter between StartParameter() and EndParameter()\n\nCurve.PointAtParameter (param: double = 0): Point"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CodeBlockNodeModel, DynamoCore",
+      "Id": "e1d6fa37725a4f82914e897644625aab",
+      "NodeType": "CodeBlockNode",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "e395fd1b947c472397a4dcae5df53cd7",
+          "Name": "double",
+          "Description": "0.5",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Allows for DesignScript code to be authored directly",
+      "Code": "0.5;"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.ZeroTouch.DSFunction, DynamoCore",
+      "Id": "357ab373d26f46d3b628d9000ef556d4",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "7bba5b54f1854915b6c4ece1b155c0b9",
+          "Name": "curve",
+          "Description": "Autodesk.DesignScript.Geometry.Curve",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "66f42cf20a6d48e69adef0dedc7650b7",
+          "Name": "param",
+          "Description": "The parameter at which to evaluate\n\ndouble\nDefault value : 0",
+          "UsingDefaultValue": true,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "8e5161c70dc1430abaa7e165bc5ad564",
+          "Name": "Point",
+          "Description": "Point",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "FunctionSignature": "Autodesk.DesignScript.Geometry.Curve.PointAtParameter@double",
+      "Replication": "Auto",
+      "Description": "Get a Point on the Curve at a specified parameter between StartParameter() and EndParameter()\n\nCurve.PointAtParameter (param: double = 0): Point"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CodeBlockNodeModel, DynamoCore",
+      "Id": "fd20eb0f2fac4000861b74bba0d260d4",
+      "NodeType": "CodeBlockNode",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "d8c2956ccede4521b50a31acb888ad5f",
+          "Name": "double",
+          "Description": "0.5",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Allows for DesignScript code to be authored directly",
+      "Code": "0.5;"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.ZeroTouch.DSFunction, DynamoCore",
+      "Id": "2ea692bd33b24a68994ce1ff3a8c0e12",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "7ca0965e9eb84671a78578b044d40118",
+          "Name": "polyCurve",
+          "Description": "Autodesk.DesignScript.Geometry.PolyCurve",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "3a0998d24f9f44c8ba832ab84b80a593",
+          "Name": "Curve[]",
+          "Description": "Curve[]",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "FunctionSignature": "Autodesk.DesignScript.Geometry.PolyCurve.Curves",
+      "Replication": "Auto",
+      "Description": "Returns curves of the polycurve\n\nPolyCurve.Curves ( ): Curve[]"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CustomNodes.Function, DynamoCore",
+      "FunctionSignature": "54d2ed54-b082-43b7-97f7-67e3c8bfb3b9",
+      "FunctionType": "Graph",
+      "Id": "c1f8c68e312e4309a9772347c520af40",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "44e0ff8073a34e21947b8ff0d781751a",
+          "Name": "curve",
+          "Description": "Curve",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "1e0b9001777b46acb85c9670fd5a036b",
+          "Name": "familyType",
+          "Description": "var[]..[]",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "67977aa1c1784dc49ee1e0875db39fcf",
+          "Name": "level",
+          "Description": "var[]..[]",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "f87d2056e1ee4854a42dc8fc4fd671e4",
+          "Name": "familyInstance",
+          "Description": "return value",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Auto",
+      "Description": "Places a line-based family instance on a given level"
+    },
+    {
+      "ConcreteType": "DSRevitNodesUI.FamilyTypes, DSRevitNodesUI",
+      "SelectedIndex": -1,
+      "SelectedString": "",
+      "Id": "b349516fb0274de5b58001b85f075ce3",
+      "NodeType": "ExtensionNode",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "1ca7351f70d049009bd8689816f109be",
+          "Name": "Family Type",
+          "Description": "The selected Family Type",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "All family types available in the document."
+    }
+  ],
+  "Connectors": [
+    {
+      "Start": "dd60847699bc4f0e8867feffec1897a6",
+      "End": "3172ed9c0cc74eb0be4b5e3277ee6633",
+      "Id": "72618e5fc5fb4d96a84a2c9099c36b94",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "dd60847699bc4f0e8867feffec1897a6",
+      "End": "d102ef56af4c48d6a52a23c165868ad5",
+      "Id": "3d92c475fbae484b878831bca727ecdd",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "dd60847699bc4f0e8867feffec1897a6",
+      "End": "d9f982be1d60462c9bbc3ba510d6c16c",
+      "Id": "a61fea5d4b71432f94b12f6e6ec63954",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "8818fc57fd324edbbcf87682982d637f",
+      "End": "0175a18264cf410da8c5de9ba67aa1e2",
+      "Id": "b6a82abebe904df6a8a0407311ff4acf",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "93abc4aada104dd99f5877e182f33947",
+      "End": "7ca0965e9eb84671a78578b044d40118",
+      "Id": "996e5dfce2a44857ada39c4fa3797e4e",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "e395fd1b947c472397a4dcae5df53cd7",
+      "End": "72a8bd5963444cd59809ba13bb5052a4",
+      "Id": "0179db0693874332b90d8d3adc377770",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "d8c2956ccede4521b50a31acb888ad5f",
+      "End": "66f42cf20a6d48e69adef0dedc7650b7",
+      "Id": "c7f92f1952594e5fa3bcdc6b655c6bc6",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "3a0998d24f9f44c8ba832ab84b80a593",
+      "End": "7bba5b54f1854915b6c4ece1b155c0b9",
+      "Id": "274eb1ef23034e5ebc257b1b4d79fbce",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "3a0998d24f9f44c8ba832ab84b80a593",
+      "End": "44e0ff8073a34e21947b8ff0d781751a",
+      "Id": "82bf929f3db640db9b56d9de9390eae2",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "1ca7351f70d049009bd8689816f109be",
+      "End": "1e0b9001777b46acb85c9670fd5a036b",
+      "Id": "9ad115fde2294f48ac7fb76a991fc641",
+      "IsHidden": "False"
+    }
+  ],
+  "Dependencies": [
+    "54d2ed54-b082-43b7-97f7-67e3c8bfb3b9"
+  ],
+  "NodeLibraryDependencies": [
+    {
+      "Name": "Clockwork for Dynamo 2.x",
+      "Version": "2.12.3",
+      "ReferenceType": "Package",
+      "Nodes": [
+        "c1f8c68e312e4309a9772347c520af40"
+      ]
+    }
+  ],
+  "EnableLegacyPolyCurveBehavior": true,
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "3.6",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "9.1",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "3.6.1.9895",
+      "RunType": "Automatic",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -12012.9677734375,
+      "EyeY": 26284.78125,
+      "EyeZ": 20966.916015625,
+      "LookX": 11966.138671875,
+      "LookY": -26254.3671875,
+      "LookZ": -20987.921875,
+      "UpX": 0.28409111499786377,
+      "UpY": 0.8191518783569336,
+      "UpZ": -0.4982796013355255
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "a94b567dbb174533b2e1ac2968b127dc",
+        "Name": "Select Model Element",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 438.90942227918094,
+        "Y": 505.28445302596504
+      },
+      {
+        "Id": "d99a3817e6dd43b49b82874b4e205927",
+        "Name": "Element.Geometry",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": false,
+        "X": 829.8231409194553,
+        "Y": 141.54591296010477
+      },
+      {
+        "Id": "b89c025c6d16467ca3d3df283a4aef5d",
+        "Name": "Element.Faces",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": false,
+        "X": 1233.5467207358429,
+        "Y": 42.1523698288909
+      },
+      {
+        "Id": "791dcd875c684c819f8dd2a13dc4ad79",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1156.7330971960687,
+        "Y": 840.181570753766
+      },
+      {
+        "Id": "0a3a89bd21a84c5b8c69897200c9117d",
+        "Name": "Curve.PointAtParameter",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": true,
+        "ShowGeometry": false,
+        "X": 1543.4209829440736,
+        "Y": 143.44638917256015
+      },
+      {
+        "Id": "e1d6fa37725a4f82914e897644625aab",
+        "Name": "Code Block",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1228.806790140375,
+        "Y": 204.67558953165252
+      },
+      {
+        "Id": "357ab373d26f46d3b628d9000ef556d4",
+        "Name": "Curve.PointAtParameter",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1928.6006146512884,
+        "Y": 842.7201904405025
+      },
+      {
+        "Id": "fd20eb0f2fac4000861b74bba0d260d4",
+        "Name": "Code Block",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1463.3658851396258,
+        "Y": 1058.8185699226406
+      },
+      {
+        "Id": "2ea692bd33b24a68994ce1ff3a8c0e12",
+        "Name": "PolyCurve.Curves",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1362.0275395390197,
+        "Y": 839.9948901075627
+      },
+      {
+        "Id": "c1f8c68e312e4309a9772347c520af40",
+        "Name": "FamilyInstance.ByCurve",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 2149.9846823313123,
+        "Y": 1174.3498842411389
+      },
+      {
+        "Id": "b349516fb0274de5b58001b85f075ce3",
+        "Name": "Family Types",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1745.1875323800296,
+        "Y": 1210.2129506667295
+      }
+    ],
+    "Annotations": [],
+    "X": -900.7297701520113,
+    "Y": -486.21228861984605,
+    "Zoom": 0.8736464062066284
+  }
+}
